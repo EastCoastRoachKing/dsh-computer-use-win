@@ -30,6 +30,12 @@
   "popup_allow": {
     "message": "Let DSH control this browser"
   },
+  "popup_dashboard": {
+    "message": "Activity dashboard"
+  },
+  "popup_auto_approve": {
+    "message": "Auto-approve existing tabs (web pages only; skip the per-tab prompt)"
+  },
   "popup_waiting_hint": {
     "message": "Open DSH Desktop and check that “Browser extension” is on in the Computer Use settings."
   },
