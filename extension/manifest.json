@@ -24,8 +24,17 @@
       "32": "icons/icon-32.png"
     }
   },
-  "side_panel": { "default_path": "library.html" },
-  "optional_permissions": ["bookmarks", "history", "sessions", "topSites", "downloads", "contextMenus"],
+  "side_panel": {
+    "default_path": "library.html"
+  },
+  "optional_permissions": [
+    "bookmarks",
+    "history",
+    "sessions",
+    "topSites",
+    "downloads",
+    "contextMenus"
+  ],
   "permissions": [
     "debugger",
     "nativeMessaging",
@@ -33,6 +42,7 @@
     "storage",
     "tabGroups",
     "sidePanel",
-    "alarms"
+    "alarms",
+    "unlimitedStorage"
   ]
 }

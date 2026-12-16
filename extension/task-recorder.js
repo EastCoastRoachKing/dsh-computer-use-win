@@ -8,7 +8,7 @@ globalThis.dshTaskRecorder = (() => {
   const TASK_PREFIX = 'wcuTask:';
   const MAX_TASKS = 8;
   const MAX_STEPS = 30;
-  const THUMB_WIDTH = 300;
+  const THUMB_WIDTH = 640;
   const sessions = new Map();
   let chain = Promise.resolve();
 
@@ -67,11 +67,16 @@ globalThis.dshTaskRecorder = (() => {
     const canvas = new OffscreenCanvas(w, h);
     canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
     bmp.close?.();
-    const out = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.5 });
+    let out;
+    try { out = await canvas.convertToBlob({ type: 'image/webp', quality: 0.82 }); } catch { out = null; }
+    if (!out || out.type !== 'image/webp') {
+      try { out = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.75 }); } catch { out = await canvas.convertToBlob(); }
+    }
+    const mime = out.type || 'image/jpeg';
     const buf = new Uint8Array(await out.arrayBuffer());
     let bin = '';
     for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
-    return 'data:image/jpeg;base64,' + btoa(bin);
+    return 'data:' + mime + ';base64,' + btoa(bin);
   }
 
   async function captureInto(rec, idx) {
