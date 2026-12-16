@@ -30,6 +30,12 @@
   "popup_allow": {
     "message": "允许 DSH 控制这个浏览器"
   },
+  "popup_dashboard": {
+    "message": "操作记录（缩略图）"
+  },
+  "popup_auto_approve": {
+    "message": "自动授权已有标签页（不用每次点授权，仅网页）"
+  },
   "popup_waiting_hint": {
     "message": "打开 DSH Desktop，并确认“电脑操控”的设置中已开启“浏览器扩展”。"
   },
