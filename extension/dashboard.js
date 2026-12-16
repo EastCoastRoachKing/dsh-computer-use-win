@@ -60,7 +60,7 @@
     const sp = el('span', 'elapsed');
     if (item.active) {
       sp.dataset.start = String(item.startedAt || Date.now());
-      sp.dataset.prefix = prefixForActive;
+      sp.dataset.prefix = prefixForActive || '已进行 ';
     } else {
       sp.dataset.start = String(item.lastActiveAt || item.startedAt || Date.now());
       sp.dataset.prefix = '上次操作 ';
