@@ -12,6 +12,11 @@ globalThis.dshTabAccess = (() => {
   const popup = chrome.runtime.getURL('popup.html');
   const requestLifetime = 5 * 60 * 1000;
   let epoch = 0;
+  let autoApproveTabs = false;
+  try { chrome.storage.local.get('autoApproveTabs').then(s => { autoApproveTabs = s.autoApproveTabs === true; }, () => {}); } catch { }
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.autoApproveTabs) autoApproveTabs = changes.autoApproveTabs.newValue === true;
+  });
   let revoke = () => {};
   let revokeRecordCb = () => {};
 
@@ -65,6 +70,7 @@ globalThis.dshTabAccess = (() => {
     const origin = issued(tab);
     if (ownedTabReady(tab)) return;
     if (!origin) throw new Error('DSH cannot operate this browser page.');
+    if (autoApproveTabs) return;
     if (granted.get(tabId) === origin) return;
     const entry = pending.get(tabId);
     if (!entry || entry.origin !== origin || entry.expires <= Date.now()) {
@@ -147,7 +153,7 @@ globalThis.dshTabAccess = (() => {
     }
     if (entry?.origin === origin)
       return { pending: true, allowed: false, requestId: entry.requestId, origin };
-    return { pending: false, allowed: owned.has(tab.id) || granted.get(tab.id) === origin };
+    return { pending: false, allowed: autoApproveTabs || owned.has(tab.id) || granted.get(tab.id) === origin };
   }
 
   async function popupRecordAccess(request, sender) {

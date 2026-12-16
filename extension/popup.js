@@ -131,6 +131,11 @@ chrome.windows.getCurrent().then(current => {
   });
 }).catch(() => { $('library-error').hidden = false; });
 $('allow').addEventListener('change', event => ask({ type: 'allow', value: event.target.checked }));
+$('open-dashboard').addEventListener('click', () => { chrome.tabs.create({ url: chrome.runtime.getURL('dashboard.html') }).catch(() => { }); window.close(); });
+const autoApprove = $('auto-approve');
+chrome.storage.local.get('autoApproveTabs').then(s => { autoApprove.checked = s.autoApproveTabs === true; }, () => { });
+chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.autoApproveTabs) autoApprove.checked = changes.autoApproveTabs.newValue === true; });
+autoApprove.addEventListener('change', event => { chrome.storage.local.set({ autoApproveTabs: event.target.checked }).catch(() => { autoApprove.checked = !event.target.checked; }); });
 $('stop').addEventListener('click', () => ask({ type: 'stop' }));
 $('stop-record').addEventListener('click', () => ask({ type: 'stop-recording' }));
 $('allow-tab').addEventListener('click', async event => {
