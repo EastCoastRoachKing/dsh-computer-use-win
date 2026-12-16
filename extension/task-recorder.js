@@ -332,5 +332,48 @@ globalThis.dshTaskRecorder = (() => {
     try { await sweepIdle(); } catch { }
   }
 
-  return Object.freeze({ start, note, pause, finalize, recover, sweepIdle });
+  // Live feed for the dashboard: while an operation is attached, push a
+  // screenshot about every 0.8 s over the dashboard's runtime port (not saved).
+  const livePorts = new Set();
+  let liveTimer = null;
+  async function pushLiveFrames() {
+    if (!livePorts.size) return;
+    const active = [...sessions.values()].filter(r => !r.finished && r.active);
+    for (const rec of active) {
+      let res;
+      try { res = await chrome.debugger.sendCommand({ tabId: rec.tabId }, 'Page.captureScreenshot', { format: 'jpeg', quality: 50 }); } catch { continue; }
+      if (!res || !res.data) continue;
+      let img;
+      try { img = await shrink(res.data, 640); } catch { continue; }
+      for (const port of livePorts) {
+        try { port.postMessage({ type: 'live-frame', taskId: rec.id, tabId: rec.tabId, img, at: Date.now() }); } catch { }
+      }
+    }
+  }
+  function stopLiveTimerIfIdle() {
+    if (!livePorts.size && liveTimer) { clearInterval(liveTimer); liveTimer = null; }
+  }
+  function addLivePort(port) {
+    livePorts.add(port);
+    try {
+      port.onDisconnect.addListener(() => { livePorts.delete(port); stopLiveTimerIfIdle(); });
+      port.onMessage.addListener(() => { });
+    } catch { }
+    if (!liveTimer) liveTimer = setInterval(() => { void pushLiveFrames(); }, 800);
+    void pushLiveFrames();
+  }
+  async function finalizeAll() {
+    for (const tabId of [...sessions.keys()]) {
+      try { await finalize(tabId); } catch { }
+    }
+    try {
+      const got = await chrome.storage.local.get(INDEX_KEY);
+      const index = Array.isArray(got[INDEX_KEY]) ? got[INDEX_KEY] : [];
+      for (const item of index) {
+        if (item && item.running) await closeStored(item.id);
+      }
+    } catch { }
+  }
+
+  return Object.freeze({ start, note, pause, finalize, recover, sweepIdle, addLivePort, finalizeAll });
 })();

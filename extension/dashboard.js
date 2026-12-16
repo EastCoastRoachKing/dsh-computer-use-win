@@ -1,6 +1,7 @@
 // Local mod: the activity dashboard page. A live card for a record whose tab is
 // still open (active while DSH is operating, idle otherwise), the history list,
-// and a slideshow replay with a drag-able bar for any record.
+// and a session view: running records are live-only (LIVE frames while active,
+// last frame while idle); finished records are a slideshow replay.
 (() => {
   const $ = id => document.getElementById(id);
   let index = [];
@@ -11,6 +12,9 @@
   let speed = 1;
   let raf = 0;
   let lastTick = 0;
+  let livePort = null;
+  let liveImg = null;
+  let liveTaskId = null;
 
   const clock = ms => {
     const s = Math.max(0, Math.floor(ms / 1000));
@@ -36,6 +40,35 @@
     if (text !== undefined) n.textContent = text;
     return n;
   };
+
+  // ---- live frame port from the service worker ----
+  function connectLive() {
+    try {
+      livePort = chrome.runtime.connect({ name: 'dsh-dashboard' });
+      livePort.onMessage.addListener(onPortMessage);
+      livePort.onDisconnect.addListener(() => {
+        livePort = null; liveImg = null;
+        setTimeout(connectLive, 1200);
+      });
+    } catch { setTimeout(connectLive, 2000); }
+  }
+  function onPortMessage(message) {
+    if (!message || message.type !== 'live-frame') return;
+    liveImg = message.img;
+    liveTaskId = message.taskId;
+    if (task && task.id === message.taskId && !$('detail-view').hidden) renderFrame();
+    if (!$('list-view').hidden) updateLiveThumb(message.taskId, message.img);
+  }
+  function updateLiveThumb(taskId, img) {
+    for (const card of document.querySelectorAll('.live-card')) {
+      if (card.dataset.id !== taskId) continue;
+      const box = card.querySelector('.live-thumb');
+      if (!box) continue;
+      let target = box.querySelector('img');
+      if (!target) { box.replaceChildren(); target = document.createElement('img'); target.alt = ''; box.append(target); }
+      target.src = img;
+    }
+  }
 
   function tickElapsed() {
     const now = Date.now();
@@ -69,9 +102,17 @@
     return sp;
   }
 
+  function watchTab(tabId) {
+    if (typeof tabId !== 'number') return;
+    chrome.tabs.update(tabId, { active: true }).then(() => chrome.tabs.get(tabId)).then(tab => chrome.windows.update(tab.windowId, { focused: true })).catch(() => { });
+  }
+  function doStop() {
+    chrome.runtime.sendMessage({ type: 'stop' }).catch(() => { });
+  }
+
   async function renderLive() {
     const running = index.filter(item => item.running);
-    $('live-view').hidden = running.length === 0;
+    $('live-view').hidden = running.length === 0 || !$('detail-view').hidden;
     const box = $('live-cards');
     box.replaceChildren();
     if (!running.length) return;
@@ -85,10 +126,12 @@
       const lastStep = steps[steps.length - 1];
       const active = Boolean(item.active);
       const card = el('div', 'live-card');
+      card.dataset.id = item.id;
       const thumb = el('div', 'live-thumb');
-      if (item.cover) {
+      const cover = (active && liveTaskId === item.id && liveImg) ? liveImg : item.cover;
+      if (cover) {
         const img = document.createElement('img');
-        img.src = item.cover;
+        img.src = cover;
         img.alt = '';
         thumb.append(img);
       } else {
@@ -96,11 +139,8 @@
       }
       const info = el('div', 'live-info');
       const head = el('div', 'live-status');
-      if (active) {
-        head.append(el('i', 'pulse'), document.createTextNode('正在操作'));
-      } else {
-        head.append(el('i', 'idle-dot'), document.createTextNode('空闲 · 5 分钟无操作自动收尾'));
-      }
+      if (active) head.append(el('i', 'pulse'), document.createTextNode('正在操作'));
+      else head.append(el('i', 'idle-dot'), document.createTextNode('空闲 · 5 分钟无操作自动收尾'));
       info.append(head);
       info.append(el('div', 'title', item.title || hostOf(item.url) || '(未命名)'));
       info.append(el('div', 'step', (lastStep
@@ -108,11 +148,17 @@
         : '准备中…')));
       const foot = el('div', 'live-foot');
       foot.append(elapsedSpan(item));
-      const watch = el('button', '', '观看 →');
-      watch.addEventListener('click', () => { void openTask(item.id); });
+      const watch = el('button', '', 'Watch');
+      watch.title = '切到这个网页看实时操作';
+      watch.addEventListener('click', e => { e.stopPropagation(); watchTab(item.tabId); });
       foot.append(watch);
+      const stopBtn = el('button', '', '停止');
+      stopBtn.title = '停止 DSH 当前操作';
+      stopBtn.addEventListener('click', e => { e.stopPropagation(); doStop(); });
+      foot.append(stopBtn);
       info.append(foot);
       card.append(thumb, info);
+      card.addEventListener('click', () => { void openTask(item.id); });
       box.append(card);
     }
     tickElapsed();
@@ -140,12 +186,8 @@
       const foot = el('div', 'foot');
       if (item.running) {
         const run = el('span', 'run');
-        if (item.active) {
-          run.append(el('i', 'pulse'), document.createTextNode('进行中'));
-        } else {
-          run.classList.add('idle');
-          run.append(el('i', 'idle-dot'), document.createTextNode('空闲'));
-        }
+        if (item.active) run.append(el('i', 'pulse'), document.createTextNode('进行中'));
+        else { run.classList.add('idle'); run.append(el('i', 'idle-dot'), document.createTextNode('空闲')); }
         foot.append(run);
         foot.append(elapsedSpan(item, '已用 '));
       } else {
@@ -158,6 +200,13 @@
       cards.append(card);
     }
     tickElapsed();
+  }
+
+  function updateDetailButtons() {
+    if (!task) return;
+    $('watch-btn').hidden = !(typeof task.tabId === 'number');
+    $('stop-btn').hidden = !task.running;
+    for (const id of ['play', 'progress', 'speeds']) $(id).hidden = Boolean(task.running);
   }
 
   function fillDetail(steps) {
@@ -182,6 +231,7 @@
       li.append(el('span', 'st', clock(step.t)));
       li.append(el('span', 'lb', step.label || ''));
       li.addEventListener('click', () => {
+        if (task && task.running) return;
         stop();
         cursor = step.t;
         renderFrame();
@@ -189,6 +239,7 @@
       list.append(li);
     });
     list.scrollTop = scrollTop;
+    updateDetailButtons();
   }
 
   async function openTask(id) {
@@ -214,10 +265,12 @@
     const got = await chrome.storage.local.get(key);
     const t = got[key];
     if (!t) return;
+    const wasRunning = Boolean(task.running);
     task = t;
     const steps = task.steps || [];
     fillDetail(steps);
     if (task.running) cursor = total;
+    else if (wasRunning && !task.running) cursor = 0; // just finished: switch to replay from the start
     cursor = Math.min(cursor, total);
     renderFrame();
   }
@@ -232,11 +285,24 @@
   function renderFrame() {
     if (!task) return;
     const steps = task.steps || [];
+    const frame = $('frame');
+    if (task.running) {
+      // Live view only: no replay here until the record has finished.
+      let img = null;
+      if (task.active && liveImg && liveTaskId === task.id) img = liveImg;
+      if (!img) for (let i = steps.length - 1; i >= 0; i--) if (steps[i].img) { img = steps[i].img; break; }
+      if (!img) img = task.cover || null;
+      if (img) { frame.src = img; frame.style.visibility = 'visible'; $('frame-empty').hidden = true; }
+      else { frame.removeAttribute('src'); frame.style.visibility = 'hidden'; $('frame-empty').hidden = false; }
+      $('clock').textContent = task.active ? '● LIVE' : '空闲 · 等待操作继续';
+      const lastIdx = String(Math.max(0, steps.length - 1));
+      for (const li of $('steps').children) li.classList.toggle('active', li.dataset.idx === lastIdx);
+      return;
+    }
     const idx = frameIndex();
     let img = steps[idx]?.img || null;
     if (!img) for (let i = idx; i >= 0; i--) if (steps[i].img) { img = steps[i].img; break; }
     if (!img) for (let i = idx + 1; i < steps.length; i++) if (steps[i].img) { img = steps[i].img; break; }
-    const frame = $('frame');
     if (img) { frame.src = img; frame.style.visibility = 'visible'; $('frame-empty').hidden = true; }
     else { frame.removeAttribute('src'); frame.style.visibility = 'hidden'; $('frame-empty').hidden = false; }
     $('progress').value = String(cursor);
@@ -255,7 +321,7 @@
   }
 
   function play() {
-    if (!task) return;
+    if (!task || task.running) return;
     if (cursor >= total) cursor = 0;
     playing = true;
     $('play').textContent = '⏸';
@@ -269,7 +335,9 @@
   }
 
   $('play').addEventListener('click', () => { if (playing) stop(); else play(); });
-  $('progress').addEventListener('input', e => { cursor = Number(e.target.value); renderFrame(); });
+  $('progress').addEventListener('input', e => { if (task && task.running) return; cursor = Number(e.target.value); renderFrame(); });
+  $('watch-btn').addEventListener('click', () => { watchTab(task && task.tabId); });
+  $('stop-btn').addEventListener('click', () => { doStop(); });
   $('back').addEventListener('click', () => {
     stop();
     task = null;
@@ -290,5 +358,6 @@
     if (changes.wcuTaskIndex) void loadIndex();
     if (task && changes['wcuTask:' + task.id]) void refreshCurrent();
   });
+  connectLive();
   void loadIndex();
 })();

@@ -19,6 +19,9 @@
   button { font: inherit; cursor: pointer; }
   .ghost { border: 1px solid var(--line); background: var(--card); color: var(--fg); border-radius: 18px; padding: 4px 14px; }
   .ghost:hover { border-color: #c4c9d0; }
+  .ghost.danger { color: #d93025; border-color: #f2b8b5; }
+  .detail-actions { display: flex; gap: 8px; flex: none; align-items: center; }
+  .live-badge { display: inline-flex; align-items: center; gap: 5px; color: var(--accent); font-weight: 600; font-size: 12px; }
   .sec { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
   .sec small { font-weight: 400; color: var(--muted); font-size: 12px; }
   #live-view { margin-bottom: 26px; }
@@ -104,6 +107,10 @@
         <h2 id="d-title"></h2>
         <div class="url" id="d-url"></div>
         <div class="meta"><span id="d-time"></span><span id="d-duration"></span><span id="d-count"></span></div>
+      </div>
+      <div class="detail-actions">
+        <button id="watch-btn" class="ghost" hidden>Watch</button>
+        <button id="stop-btn" class="ghost danger" hidden>停止</button>
       </div>
     </div>
     <div class="detail-body">

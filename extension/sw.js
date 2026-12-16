@@ -778,7 +778,13 @@ async function userStop(reason) {
   dshTabAccess.reset();
   void dshTaskTabGroups.reset();
   if (first) emit('DSH.userStopped', { reason });
-  for (const tab of [...tabs.values()]) await detach(tab.session, reason);
+  for (const tabId of [...tabs.keys()]) {
+    const tab = tabs.get(tabId);
+    if (!tab) continue;
+    try { await detach(tab.session, reason); } catch { }
+    try { await dshTaskRecorder.finalize(tabId); } catch { }
+  }
+  try { await dshTaskRecorder.finalizeAll(); } catch { }
 }
 
 // A plugin update brings a new copy of the extension folder; an unpacked
@@ -1040,13 +1046,21 @@ async function setAllowed(value) {
   setState('paused');
 }
 
+// Dashboard connects for live frames, and sends Stop via runtime message.
+chrome.runtime.onConnect.addListener(port => {
+  if (port && port.name === 'dsh-dashboard') {
+    try { dshTaskRecorder.addLivePort(port); } catch { }
+  }
+});
+
 // The popup asks for the state and sends the switch and Stop.
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html')) return;
+  const senderPage = sender.url === chrome.runtime.getURL('popup.html') ? 'popup' : sender.url === chrome.runtime.getURL('dashboard.html') ? 'dashboard' : null;
+  if (sender.id !== chrome.runtime.id || !senderPage) return;
   const status = () => ({ state, allowed, error: hostError, version: chrome.runtime.getManifest().version, tabs: [...tabs.keys()], recording: activeRecordingSummary() });
   if (message?.type === 'status') { reply(status()); return; }
   if (message?.type === 'allow') { void setAllowed(Boolean(message.value)).then(() => reply(status())); return true; }
-  if (message?.type === 'stop') { void userStop('popup').then(() => reply(status())); return true; }
+  if (message?.type === 'stop') { void userStop(senderPage).then(() => reply(status())); return true; }
   if (message?.type === 'stop-recording') {
     const rec = [...recordingByTab.values()][0];
     if (!rec) { reply(status()); return; }
